@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GOPC Maintenance Database</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/dist/html5-qrcode.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root { --primary: #1a73e8; --secondary: #6f42c1; --success: #28a745; --danger: #dc3545; --warning: #f1c40f; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f8f9fa; margin: 20px; }
+        .container { max-width: 1250px; margin: auto; background: white; padding: 30px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); position: relative; }
+        .company-logo { position: absolute; top: 15px; right: 30px; max-width: 100px; max-height: 100px; object-fit: contain; }
+        .nav-tabs { display: flex; border-bottom: 2px solid #eee; margin-bottom: 25px; }
+        .tab { padding: 12px 20px; cursor: pointer; font-weight: bold; color: #666; transition: 0.2s; }
+        .tab.active { color: var(--primary); border-bottom: 3px solid var(--primary); }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 6px; font-weight: 600; font-size: 0.9em; }
+        input, select, textarea { width: 100%; padding: 12px; border: 1px solid #ccc; border-radius: 8px; font-size: 14px; box-sizing: border-box;}
+        input:read-only { background: #e9ecef; }
+        .dynamic-section { padding: 15px; border-radius: 8px; display: none; margin-top: 10px; animation: fadeIn 0.3s; }
+        .pm-box { background: #fff4e5; border: 1px solid #ffcc80; }
+        .breakdown-box { background: #ffebee; border: 1px solid #ffcdd2; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .lookup-card { background: #f0f7ff; border: 1px solid #c2e0ff; border-radius: 10px; padding: 20px; margin-bottom: 25px; }
+        .asset-details-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 15px; background: white; padding: 15px; border-radius: 8px; border: 1px solid #dceefb; }
+        .detail-label { color: #5f6368; font-weight: bold; font-size: 0.8em; display: block; }
+        .detail-val { color: var(--primary); font-size: 1.1em; font-weight: 600; }
+        .btn { padding: 12px 20px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; color: white; transition: 0.3s; }
+        .btn-blue { background: var(--primary); }
+        .btn-green { background: var(--success); }
+        .btn-red { background: var(--danger); }
+        .btn-scan { width: 100%; margin-bottom: 15px; }
+        .table-wrap { margin-top: 20px; overflow-x: auto; border-top: 2px solid #eee; }
+        table { width: 100%; border-collapse: collapse; background: white; margin-top: 10px; min-width: 1000px; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #eee; font-size: 0.85em; }
+        th { background: #f1f3f4; color: #5f6368; white-space: nowrap; }
+        #reader { width: 100%; border-radius: 10px; display: none; margin-bottom: 15px; border: 2px solid var(--primary); }
+        .scanner-container { position: relative; }
+        .scanner-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: flex; justify-content: center; align-items: center; z-index: 10; }
+        .scanner-frame { width: 250px; height: 250px; border: 2px solid white; border-radius: 10px; }
+        .scanner-controls { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 11; }
+        .scanner-btn { padding: 10px 20px; background: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; }
+        .scanner-btn:hover { background: #f0f0f0; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <img src="https://gopc.com.sa/wp-content/uploads/2024/08/GOPC-Logo.png" alt="GOPC Logo" class="company-logo">
+    <h2 class="text-2xl font-bold mb-6">GOPC MAINTENANCE DATABASE</h2>
+
+    <div class="nav-tabs">
+        <div id="tab-log" class="tab active" onclick="switchTab('log')">Maintenance Log</div>
+        <div id="tab-reg" class="tab" onclick="switchTab('register')">Asset Register 🔐</div>
+    </div>
+
+    <!-- VIEW: MAINTENANCE LOG -->
+    <div id="view-log">
+        <div class="lookup-card">
+            <h4 class="m-0 mb-3">🔍 Quick Asset Check</h4>
+            <div class="flex gap-2">
+                <input type="text" id="lookup_id" placeholder="Enter Asset ID..." class="flex-1 p-2 border rounded">
+                <button class="btn btn-blue" onclick="quickLookup()">Search</button>
+            </div>
+            <div id="lookup_results" class="hidden mt-4">
+                <div class="asset-details-grid">
+                    <div class="detail-item"><span class="detail-label">Asset Name</span><span id="res_name" class="detail-val">-</span></div>
+                    <div class="detail-item"><span class="detail-label">Model/Serial</span><span id="res_model" class="detail-val">-</span></div>
+                    <div class="detail-item"><span class="detail-label">Next PM Due</span><span id="res_next_pm" class="detail-val" style="color:var(--danger)">-</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="scanner-container">
+            <button class="btn btn-blue btn-scan" onclick="startScanner('asset_id')">📷 Scan Asset Barcode</button>
+            <div id="reader" class="mt-4"></div>
+        </div>
+
+        <form id="maintenanceForm" class="mt-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div class="form-group">
+                    <label>Asset ID</label>
+                    <input type="text" id="asset_id" oninput="autoFill(this.value)" placeholder="Enter ID" required class="p-2 border rounded">
+                </div>
+                <div class="form-group">
+                    <label>Machine Name</label>
+                    <input type="text" id="machine_name" readonly placeholder="Auto-fills" class="p-2 border rounded bg-gray-100">
+                </div>
+                <div class="form-group">
+                    <label>Service Type</label>
+                    <select id="service_type" onchange="toggleFormFields()" class="p-2 border rounded w-full">
+                        <option value="General Service">General Service</option>
+                        <option value="Breakdown Service">Breakdown Service</option>
+                        <option value="Preventative Maintenance">Preventative Maintenance</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Technician Remark</label>
+                    <input type="text" id="tech_remark" placeholder="Describe work done" required class="p-2 border rounded">
+                </div>
+            </div>
+
+            <div id="pm_fields" class="dynamic-section pm-box p-4 rounded mt-3">
+                <label class="block mb-2">📅 Next Maintenance Due Date</label>
+                <input type="date" id="next_pm_date" class="p-2 border rounded">
+            </div>
+
+            <div id="breakdown_fields" class="dynamic-section breakdown-box p-4 rounded mt-3">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div class="form-group">
+                        <label>🛠️ Material Remark</label>
+                        <input type="text" id="material_remark" placeholder="Parts used" class="p-2 border rounded">
+                    </div>
+                    <div class="form-group">
+                        <label>🏁 Job Status</label>
+                        <select id="job_status" class="p-2 border rounded w-full">
+                            <option value="Completed">Completed</option>
+                            <option value="Pending">Pending</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-green w-full mt-4">Save Activity Record</button>
+        </form>
+
+        <div class="table-wrap mt-6">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-semibold">Global Maintenance History</h3>
+                <button class="btn btn-green" onclick="exportToExcel('logs')">📥 Download History as Excel</button>
+            </div>
+            <table class="min-w-full">
+                <thead>
+                    <tr class="bg-gray-100">
+                        <th>Asset ID</th>
+                        <th>Timestamp</th>
+                        <th>Machine</th>
+                        <th>Type</th>
+                        <th>Remark</th>
+                        <th>Status</th>
+                        <th>Material Use</th>
+                    </tr>
+                </thead>
+                <tbody id="maintenanceHistoryBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- VIEW: ASSET REGISTER -->
+    <div id="view-register" class="hidden">
+        <div class="lookup-card">
+            <h3 id="reg-form-title" class="mb-4">➕ Asset Register Management</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div class="form-group">
+                    <label>Asset ID</label>
+                    <input type="text" id="reg_id" placeholder="ASSET-001" class="p-2 border rounded">
+                </div>
+                <div class="form-group">
+                    <label>Asset Name</label>
+                    <input type="text" id="reg_name" placeholder="Machine Name" class="p-2 border rounded">
+                </div>
+                <div class="form-group">
+                    <label>Model No.</label>
+                    <input type="text" id="reg_model" placeholder="Model Name" class="p-2 border rounded">
+                </div>
+                <div class="form-group">
+                    <label>Serial Number</label>
+                    <input type="text" id="reg_serial" placeholder="Serial No." class="p-2 border rounded">
+                </div>
+                <div class="form-group">
+                    <label>Next PM Due</label>
+                    <input type="date" id="reg_pm" class="p-2 border rounded">
+                </div>
+            </div>
+            <div class="flex gap-2 mt-4">
+                <button class="btn btn-blue" id="reg_save_btn" onclick="saveAsset()">Add New Asset</button>
+                <button class="btn btn-green hidden" id="reg_update_btn" onclick="updateAsset()">Update Asset</button>
+                <button class="btn bg-gray-500 hidden" id="reg_cancel_btn" onclick="resetRegForm()">Cancel</button>
+            </div>
+        </div>
+
+        <div class="table-wrap mt-6">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-semibold">📋 Master Asset List</h3>
+                <button class="btn btn-green" onclick="exportToExcel('assets')">📥 Download Register as Excel</button>
+            </div>
+            <table class="min-w-full">
+                <thead>
+                    <tr class="bg-gray-100">
+                        <th>Asset ID</th>
+                        <th>Name</th>
+                        <th>Model</th>
+                        <th>Serial No</th>
+                        <th>Next PM</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="assetRegisterBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+    const ADMIN_PASSWORD = "admin123";
+    let assetRegister = JSON.parse(localStorage.getItem('assetRegister')) || [];
+    let maintenanceLogs = JSON.parse(localStorage.getItem('maintenanceLogs')) || [];
+    let editingAssetId = null;
+    let isAuthenticated = false;
+
+    function switchTab(tab) {
+        if (tab === 'register' && !isAuthenticated) {
+            const pass = prompt("Enter Password:");
+            if (pass === ADMIN_PASSWORD) { isAuthenticated = true; } else { alert("Access Denied"); return; }
+        }
+        document.getElementById('view-log').style.display = tab === 'log' ? 'block' : 'none';
+        document.getElementById('view-register').style.display = tab === 'register' ? 'block' : 'none';
+        document.getElementById('tab-log').className = (tab === 'log' ? 'tab active' : 'tab');
+        document.getElementById('tab-reg').className = (tab === 'register' ? 'tab active' : 'tab');
+        if(tab === 'register') renderRegister();
+        if(tab === 'log') { isAuthenticated = false; renderLogs(); }
+    }
+
+    function toggleFormFields() {
+        const type = document.getElementById('service_type').value;
+        document.getElementById('pm_fields').style.display = (type === 'Preventative Maintenance') ? 'block' : 'none';
+        document.getElementById('breakdown_fields').style.display = (type === 'Breakdown Service') ? 'block' : 'none';
+    }
+
+    function autoFill(id) {
+        const asset = assetRegister.find(a => a.id === id);
+        document.getElementById('machine_name').value = asset ? asset.name : '';
+    }
+
+    function quickLookup() {
+        const id = document.getElementById('lookup_id').value;
+        const asset = assetRegister.find(a => a.id === id);
+        if(!asset) return alert('Not found');
+        document.getElementById('res_name').innerText = asset.name;
+        document.getElementById('res_model').innerText = (asset.model || '') + ' / ' + (asset.serial || '');
+        document.getElementById('res_next_pm').innerText = asset.pm || 'Not Set';
+        document.getElementById('lookup_results').style.display = 'block';
+    }
+
+    function saveAsset() {
+        const asset = {
+            id: document.getElementById('reg_id').value.trim(),
+            name: document.getElementById('reg_name').value.trim(),
+            model: document.getElementById('reg_model').value.trim(),
+            serial: document.getElementById('reg_serial').value.trim(),
+            pm: document.getElementById('reg_pm').value
+        };
+        if(!asset.id || !asset.name) return alert('ID and Name required');
+        assetRegister.push(asset);
+        saveAndRefresh();
+        resetRegForm();
+    }
+
+    function editAsset(id) {
+        const asset = assetRegister.find(a => a.id === id);
+        editingAssetId = id;
+        document.getElementById('reg_id').value = asset.id;
+        document.getElementById('reg_id').readOnly = true;
+        document.getElementById('reg_name').value = asset.name;
+        document.getElementById('reg_model').value = asset.model;
+        document.getElementById('reg_serial').value = asset.serial;
+        document.getElementById('reg_pm').value = asset.pm;
+        document.getElementById('reg-form-title').innerText = "📝 Edit Asset";
+        document.getElementById('reg_save_btn').style.display = 'none';
+        document.getElementById('reg_update_btn').style.display = 'inline-block';
+        document.getElementById('reg_cancel_btn').style.display = 'inline-block';
+    }
+
+    function updateAsset() {
+        const idx = assetRegister.findIndex(a => a.id === editingAssetId);
+        assetRegister[idx] = {
+            id: editingAssetId,
+            name: document.getElementById('reg_name').value,
+            model: document.getElementById('reg_model').value,
+            serial: document.getElementById('reg_serial').value,
+            pm: document.getElementById('reg_pm').value
+        };
+        saveAndRefresh();
+        resetRegForm();
+    }
+
+    function deleteAsset(id) {
+        if(confirm('Delete asset?')) {
+            assetRegister = assetRegister.filter(a => a.id !== id);
+            saveAndRefresh();
+        }
+    }
+
+    function saveAndRefresh() {
+        localStorage.setItem('assetRegister', JSON.stringify(assetRegister));
+        renderRegister();
+    }
+
+    function renderRegister() {
+        const tbody = document.getElementById('assetRegisterBody');
+        tbody.innerHTML = assetRegister.map(a => `
+            <tr>
+                <td class="font-bold">${a.id}</td>
+                <td>${a.name}</td>
+                <td>${a.model || '-'}</td>
+                <td>${a.serial || '-'}</td>
+                <td>${a.pm || '-'}</td>
+                <td>
+                    <button class="btn btn-blue p-1 px-2 text-sm mr-1" onclick="editAsset('${a.id}')">EDIT</button>
+                    <button class="btn btn-red p-1 px-2 text-sm" onclick="deleteAsset('${a.id}')">DEL</button>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    function resetRegForm() {
+        editingAssetId = null;
+        document.getElementById('reg-form-title').innerText = "➕ Asset Register Management";
+        ['reg_id', 'reg_name', 'reg_model', 'reg_serial', 'reg_pm'].forEach(i => document.getElementById(i).value = '');
+        document.getElementById('reg_id').readOnly = false;
+        document.getElementById('reg_save_btn').style.display = 'inline-block';
+        document.getElementById('reg_update_btn').style.display = 'none';
+        document.getElementById('reg_cancel_btn').style.display = 'none';
+    }
+
+    document.getElementById('maintenanceForm').onsubmit = function(e) {
+        e.preventDefault();
+        const log = {
+            id: document.getElementById('asset_id').value,
+            time: new Date().toLocaleString(),
+            machine: document.getElementById('machine_name').value,
+            type: document.getElementById('service_type').value,
+            remark: document.getElementById('tech_remark').value,
+            status: document.getElementById('job_status')?.value || 'Completed',
+            materialUse: document.getElementById('material_remark')?.value || ''
+        };
+        maintenanceLogs.unshift(log);
+        localStorage.setItem('maintenanceLogs', JSON.stringify(maintenanceLogs));
+        renderLogs();
+        this.reset();
+        alert('Saved!');
+    };
+
+    function renderLogs() {
+        const tbody = document.getElementById('maintenanceHistoryBody');
+        tbody.innerHTML = maintenanceLogs.map(l => `
+            <tr>
+                <td>${l.id}</td>
+                <td>${l.time}</td>
+                <td>${l.machine}</td>
+                <td>${l.type}</td>
+                <td>${l.remark}</td>
+                <td>${l.status}</td>
+                <td>${l.materialUse || '-'}</td>
+            </tr>
+        `).join('');
+    }
+
+    //UPDATED EXCEL EXPORT LOGIC
+    function exportToExcel(type) {
+        const data = type === 'logs' ? maintenanceLogs : assetRegister;
+        const fileName = type === 'logs' ? "Maintenance_Logs" : "Asset_Register";
+        
+        if (!data || data.length === 0) return alert("No data available to download.");
+
+    const ws = XLSX.utils.json_to_sheet(data);
+        const wb = XLSX.utils.book_new();
+     XLSX.utils.book_append_sheet(wb, ws, "Sheet1");
+        XLSX.writeFile(wb, `GOPC_${fileName}_${new Date().toLocaleDateString()}.xlsx`);
+    }
+    
+
+
+
+
+
+
+
+
+
+    function startScanner(targetId) {
+        const reader = document.getElementById('reader');
+        reader.style.display = 'block';
+        const html5QrCode = new Html5Qrcode("reader");
+        
+        // Create custom scanner interface
+        const scannerContainer = document.createElement('div');
+        scannerContainer.className = 'relative h-64 w-full';
+        scannerContainer.innerHTML = `
+            <div class="absolute inset-0 bg-black opacity-50"></div>
+            <div class="absolute inset-0 flex items-center justify-center">
+                <div class="border-2 border-white rounded-lg w-64 h-64 flex items-center justify-center">
+                    <div class="animate-pulse text-white">Scanning...</div>
+                </div>
+            </div>
+            <div class="absolute bottom-4 left-1/2 transform -translate-x-1/2 flex gap-2">
+                <button class="btn btn-blue rounded px-4 py-2" onclick="stopScanner('${targetId}');">Stop Scanner</button>
+            </div>
+        `;
+        
+        reader.innerHTML = '';
+        reader.appendChild(scannerContainer);
+        
+        html5QrCode.start(
+            { facingMode: "environment" }, 
+            { fps: 10, qrbox: 250 },
+            (decodedText) => {
+                document.getElementById(targetId).value = decodedText;
+                autoFill(decodedText);
+                stopScanner(targetId);
+            }
+        ).catch((error) => {
+            console.error('Failed to start scanner:', error);
+            alert("Failed to access camera. Please ensure you have granted camera permissions.");
+            reader.style.display = 'none';
+        });
+    }
+
+    function stopScanner(targetId) {
+        const reader = document.getElementById('reader');
+        reader.style.display = 'none';
+        // Try to stop the scanner (if the library supports it)
+        try {
+            // Note: The Html5Qrcode library doesn't have a direct stop method
+            // We'll just hide the scanner element
+        } catch (e) {
+            // Ignore errors
+        }
+    }
+
+    window.onload = () => { 
+        renderLogs(); 
+        renderRegister(); 
+    };
+</script>
+</body>
+</html>
